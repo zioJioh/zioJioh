@@ -1,22 +1,143 @@
-# 김지오 (Jioh Kim)
-**성장과 리더십이 돋보이는 백엔드 개발자**
+# 안녕하세요, 백엔드 개발자 김지오입니다
 
----
+**도메인을 먼저 이해하고, 판단을 검증하는 백엔드 개발자**<br>
+📮 sjgio0515@gmail.com
 
-<!-- 2. 소개 문구 -->
-문제를 더 효율적으로 해결할 방법을 항상 고민하며 성장하는 개발자 김지오입니다.
+기술을 고르기 전에 <b>"이 서비스에서 무엇이 지켜져야 하는가"</b>부터 정의합니다.
 
----
+- 팝업 예약 대기열에서는 순번을 트래픽 제어 수단이 아닌 **예약 우선권**으로 보고, 장애 후에도 순서가 뒤바뀌지 않도록 설계했습니다.
+- 모의투자 서비스에서는 남아 있는 시세보다 **신선한 시세**가 중요하다고 보고, Redis 대신 로컬 저장소를 택했습니다.
 
-<!-- 3. Tech Stack -->
-### 🛠 Languages & Tools
-![Java](https://img.shields.io/badge/Java-ED8B00?logo=java&logoColor=white)
-![Spring](https://img.shields.io/badge/Spring-6DB33F?logo=spring&logoColor=white)
-![MySQL](https://img.shields.io/badge/MySQL-4479A1?logo=mysql&logoColor=white)
-![Redis](https://img.shields.io/badge/Redis-DC382D?logo=redis&logoColor=white)
-![AWS](https://img.shields.io/badge/AWS-232F3E?logo=amazonaws&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
-![Git](https://img.shields.io/badge/Git-F05032?logo=git&logoColor=white)
-![Postman](https://img.shields.io/badge/Postman-FF6C37?logo=postman&logoColor=white)
+내린 판단은 <b>측정과 피드백</b>으로 다시 확인합니다.
 
----
+- 같은 조건의 비교 환경을 직접 구성해 수치로 검증했습니다.<br>예약 API p95 **2.63s → 250ms**, 외부 API 호출 **22,177 → 41회**
+- 피드백으로 설계의 빈틈이 드러나면 원인을 다시 따져 구조를 보강했습니다.
+
+팀 전체 일정을 챙겨 본 경험을 살려, 맡은 기능이 서비스 전체에서 어떤 의미인지 함께 보며 일합니다.
+
+## 💻 PROJECTS
+
+### [PopSpot](https://github.com/prgrms-be-devcourse/NBE9-11-final-Team07) · 팝업스토어 예약 서비스
+
+`2026.06 ~ 2026.07` 5인 팀 팀장 · **대기열과 장애 복구 담당**
+
+> **지켜야 할 것** · 먼저 온 사람의 예약 우선권
+
+#### 판단과 이유
+
+1. **순번의 정본은 DB에 두고, Redis ZSET은 조회에 사용**<br>
+   순번은 곧 예약 우선권이라, Redis 데이터가 유실돼도 순서를 복원할 수 있어야 함
+
+2. **Circuit Breaker와 별개로, 대기열 재구축이 끝날 때까지 신규 등록 차단**<br>
+   Redis가 다시 응답해도 대기열은 아직 비어 있음. 그사이 등록을 받으면 늦게 온 사람이 앞 순번을 받게 됨
+
+3. **대기 중 생존 추적을 없애고, 입장 이후에만 TTL 부여**<br>
+   입장할 때 주는 것은 좌석이 아닌 예약 페이지 진입 권한이라, 이탈자가 남아 있어도 재고를 막지 않음
+
+순번 저장 방식과 TTL은 피드백을 받고 다시 설계한 부분입니다.
+
+#### 부하 테스트
+
+| 항목 | 대기열 없이 | 대기열 적용 |
+|:--|--:|--:|
+| 예약 API p95 | 2.63s | **250ms** |
+| DB 커넥션 획득 시간 (피크) | 1.11s | **505ms** |
+
+<details>
+<summary>측정 조건과 테스트 코드</summary>
+
+- k6로 500명이 순간적으로 몰리는 상황(1초 만에 0 → 600 req/s)을 재현
+- 로컬 환경에서 커넥션 경합이 드러나도록 DB 커넥션 풀을 3개로 제한
+- [테스트 코드](https://github.com/prgrms-be-devcourse/NBE9-11-final-Team07/blob/develop/k6/h4-baseline-vs-gated.js)
+
+</details>
+
+<br>
+
+### [주식두개더](https://github.com/prgrms-be-devcourse/NBE9-11-2-Team02) · 모의투자 서비스
+
+`2026.04 ~ 2026.05` 6인 팀 팀장 · **실시간 시세와 차트 담당**
+
+> **지켜야 할 것** · 시세의 신선도, 그리고 초당 1건인 외부 API 호출 한도
+
+#### 판단과 이유
+
+1. **시세 수집을 REST 순회 조회에서 WebSocket 구독으로 전환**<br>
+   20개 종목을 초당 1건씩 조회하느라 한도를 다 써서 차트 호출까지 실패. 전환 후 종목당 갱신 20초 → 화면 반영 1.5초 이내
+
+2. **실시간 시세는 Redis 대신 애플리케이션 메모리에 저장**<br>
+   시세는 남아 있는 값보다 신선한 값이 중요하고, 단일 인스턴스로 충분한 규모
+
+3. **차트는 Caffeine에 캐시하고, 장 마감(15:30)에 초기화**<br>
+   TTL만으로는 장 마감 후 확정된 당일 봉이 반영되지 않음
+
+#### 부하 테스트
+
+| 항목 | 캐시 OFF | 캐시 ON |
+|:--|--:|--:|
+| 외부 API 호출 (Stub) | 22,177회 | **41회** |
+| 차트 조회 p95 | 540ms | **69ms** |
+
+<details>
+<summary>측정 조건과 테스트 코드</summary>
+
+- k6로 최대 50명이 11분간 차트를 조회
+- 실제 API는 호출 한도 때문에 부하를 줄 수 없어 200±50ms 지연 Stub으로 대체
+- [테스트 코드 (Kotlin 전환 버전)](https://github.com/prgrms-be-devcourse/NBE9-11-3-Team02/tree/dev/k6/chart)
+
+</details>
+
+#### 팀 운영
+
+- WebSocket 경험이 없는 팀원이 많다는 점을 가장 큰 위험으로 보고, 착수 2~3일 차에 외부 API 연결과 시세 수신을 직접 검증한 뒤 주제 확정
+- 2주 일정을 기능 정의, 역할 배분, 핵심 기능, 보강 순으로 나눠 마감 안에 완성 (피어리뷰 협업 4.8/5)
+
+<br>
+
+### [동구라미](https://github.com/USW-Circle-Link/USW-Circle-Link-Server) · 수원대학교 중앙동아리 통합 관리 서비스
+
+12인 팀 · PM 겸 백엔드 팀장 · **실사용자 대상 배포와 운영**
+
+중앙동아리 회장과 동아리원으로 각각 겪은 운영 불편을 바탕으로 기획했습니다.
+
+#### 직접 구현한 기능
+
+- 지원자 합격 처리와 결과 푸시 알림 (FCM)
+- 동아리원 명단 엑셀 업로드·다운로드
+- 사진 업로드 (AWS S3)
+
+[작성한 커밋](https://github.com/USW-Circle-Link/USW-Circle-Link-Server/commits/main/?author=zioJioh)
+
+<br>
+
+## 🔨 SKILLS
+
+| 분류 | 기술 |
+|:--|:--|
+| **Language** | ![Java](https://img.shields.io/badge/Java-ED8B00?style=flat-square&logo=openjdk&logoColor=white) |
+| **Backend** | ![Spring Boot](https://img.shields.io/badge/Spring_Boot-6DB33F?style=flat-square&logo=springboot&logoColor=white) ![Spring Security](https://img.shields.io/badge/Spring_Security-6DB33F?style=flat-square&logo=springsecurity&logoColor=white) ![JPA](https://img.shields.io/badge/JPA-59666C?style=flat-square&logo=hibernate&logoColor=white) |
+| **Database** | ![MySQL](https://img.shields.io/badge/MySQL-4479A1?style=flat-square&logo=mysql&logoColor=white) ![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white) |
+| **Test & Monitoring** | ![JUnit](https://img.shields.io/badge/JUnit-25A162?style=flat-square&logo=junit5&logoColor=white) ![k6](https://img.shields.io/badge/k6-7D64FF?style=flat-square&logo=k6&logoColor=white) ![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?style=flat-square&logo=prometheus&logoColor=white) ![Grafana](https://img.shields.io/badge/Grafana-F46800?style=flat-square&logo=grafana&logoColor=white) |
+| **Infra & DevOps** | ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white) ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white) |
+
+
+## 🎓 EDUCATION
+
+| 과정 | 기간 | 비고 |
+|:--|:-:|:-:|
+| 수원대학교 정보보호학과 학사 | 2020.03 ~ 2026.02 | **학과 수석 졸업** |
+| 프로그래머스 백엔드 엔지니어링 데브코스 9기 | 2026.01 ~ 2026.07 | 848시간 |
+
+## ✨ EXPERIENCES
+
+| 활동 | 기간 |
+|:--|:-:|
+| FLAG 개발동아리 (2024년 회장) | 2023.09 ~ 2025.12 |
+| KCI 논문 게재 (**제1저자**)<br>[Spring Security와 Apache Shiro의 CSRF 공격 방어 기법 비교 분석 및 검증](https://doi.org/10.33778/kcsa.2024.24.2.079) | 2024.06 |
+
+## 🏅 AWARD & CERTIFICATE
+
+| 내용 | 주관 | 시기 |
+|:--|:-:|:-:|
+| ICT 해커톤 **대상** · [수워나이](https://github.com/2025-sw-hackathon/backend) (6인 팀 팀장)<br>수원대학교 홈페이지의 정보 접근을 개선한 서비스 | 수원대학교 | 2025.05 |
+| 정보처리기사 | 한국산업인력공단 | 2025.09 |
